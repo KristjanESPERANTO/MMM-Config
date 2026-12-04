@@ -4,6 +4,7 @@
   "description": "Enable form based (in browser) configuration for MagicMirror",
   "main": "MMM-Config.js",
   "scripts": {
+    "demo": "cd ../../ && MM_CONFIG_FILE=modules/MMM-Config/demo.config.js node --run start:wayland:dev",
     "postinstall": "node exec_script.js ./postinstall.sh:postinstall.cmd",
     "test": "node --test \"scripts/*.test.js\""
   },
