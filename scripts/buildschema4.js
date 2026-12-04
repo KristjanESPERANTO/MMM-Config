@@ -2,7 +2,6 @@ const fs = require("node:fs");
 const interfaces = require("node:os").networkInterfaces();
 const path = require("node:path");
 const merge = require("lodash").merge;
-const defines = require(process.argv[2]);
 
 /**
  * Finds and loads the first available animation module.
@@ -70,6 +69,7 @@ async function loadAnimationNames(animationFiles, debug) {
  * Builds the schema, form, and values used by MMM-Config.
  */
 async function buildSchema() {
+  const defines = require(process.argv[2]);
 // change to debugging if using vscode debugger
 const debugging = false;
 
@@ -3225,4 +3225,7 @@ function handleBuildSchemaError(error) {
   process.exitCode = 1;
 }
 
-buildSchema().catch(handleBuildSchemaError);
+if (require.main === module)
+  buildSchema().catch(handleBuildSchemaError);
+
+module.exports = { findAnimationModule, loadAnimationNames };

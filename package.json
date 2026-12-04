@@ -5,7 +5,7 @@
   "main": "MMM-Config.js",
   "scripts": {
     "postinstall": "node exec_script.js ./postinstall.sh:postinstall.cmd",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test scripts/buildschema4.test.js"
   },
   "repository": "https://github.com/sdetweil/MMM-Config",
   "author": "Sam Detweiler",
