@@ -119,14 +119,9 @@ module.exports = NodeHelper.create({
       // use the environment variable if set
       if(process.env.HOST_HOSTNAME)
          this.hostname=process.env.HOST_HOSTNAME;
-      else{
-	 try {
-	    if(fs.statSync('/.dockerenv'))
-	       this.hostname = process.env.HOST_IP;
-	 }
-	 catch(error){
-	 }
-      }
+      else if(fs.existsSync('/.dockerenv'))
+        this.hostname = process.env.HOST_IP;
+
       this.config.url =
         "http://" +
         (config.address == "0.0.0.0"
@@ -353,15 +348,11 @@ module.exports = NodeHelper.create({
         console.info(this.name + " restart parm ='" + this.config.restart + "'")
       // handle how we restart, if any
       switch (this.config.restart) {
-		case "docker":
-			  // check to see if we are running in docker container
-				try {
-				  if(fs.statSync('/.dockerenv'))
-				    in_docker_container = true
-				}
-				catch(error){}
-			  break;
-		  case "static":
+        case "docker":
+          // check to see if we are running in docker container
+          in_docker_container = fs.existsSync('/.dockerenv');
+          break;
+        case "static":
           // setup the handler
           let ep =
             __dirname.split(path.sep).slice(0, -2).join(path.sep) +
