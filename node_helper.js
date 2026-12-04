@@ -4,6 +4,7 @@ const { spawn, exec } = require("child_process");
 const path = require("path");
 const os = require("os");
 const _ = require("lodash");
+const { protectJsonFields } = require("./json-fields.js");
 const serveIndex = require('serve-index');
 const DynamicMiddleware = require('dynamic-middleware');
 let dynamicServeIndex = {};
@@ -764,7 +765,7 @@ module.exports = NodeHelper.create({
   // analogSize in config,  but no config object in config.js
   // so picking the keys for the config doesn't help, not present
   // and then merge those in.. ( clock, defaults, )
-  mergeModule: function (module_entry, data, defaults) {
+  mergeModule: function (module_entry, data, defaults, configSchema) {
     if (static_debug) console.log("merge data=" + JSON.stringify(data, this.tohandler, 2));
     let keys = _.keys(module_entry);
     if (!keys.includes("disabled")) keys.push("disabled");
@@ -779,6 +780,11 @@ module.exports = NodeHelper.create({
       console.log("merge keys for fields="+JSON.stringify(keys))
     }
     _.assign(module_entry, _.pick(data, keys));
+    if (configSchema) {
+      const config = this.mergeSchemaConfig(configSchema, module_entry.config, data.config, defaults);
+      if (module_entry.config !== undefined || Object.keys(config).length) module_entry.config = config;
+      return module_entry;
+    }
     if (static_debug)
       console.log(
         "config after assign=" +
@@ -844,6 +850,21 @@ module.exports = NodeHelper.create({
       }
     }
     return module_entry;
+  },
+
+  mergeSchemaConfig: function (schema, original, submitted, defaults) {
+    const config = { ...original };
+    for (const [name, field] of Object.entries(schema.properties || {})) {
+      if (!submitted || !Object.hasOwn(submitted, name) || name === "__proto__") continue;
+      const value = submitted[name];
+      const previous = original?.[name];
+      const defaultValue = defaults?.[name];
+      if (!Object.hasOwn(config, name) && _.isEqual(defaultValue, value)) continue;
+      config[name] = field.type === "object" && field.properties && _.isPlainObject(value)
+        ? this.mergeSchemaConfig(field, _.isPlainObject(previous) ? previous : undefined, value, defaultValue)
+        : value;
+    }
+    return config;
   },
 
   fixobject_name: function (object, key, newname) {
@@ -1010,7 +1031,12 @@ module.exports = NodeHelper.create({
   // handle form submission from web browser
   //
   process_submit: async function (data, self, socket) {
-
+    const formSchemas = self.config?.data ? JSON.parse(self.config.data).schema : {};
+    const getConfigSchema = moduleName => {
+      const formSchema = formSchemas?.[moduleName];
+      const moduleSchema = formSchema?.type === "array" ? formSchema.items : formSchema;
+      return moduleSchema?.standardConfigSchema ? moduleSchema.properties.config : undefined;
+    };
 
     // cleanup the arrays
 
@@ -1406,7 +1432,8 @@ module.exports = NodeHelper.create({
             merged_module = self.mergeModule(
               module_in_config,
               module_form_data,
-              cfg.defined_config[module_name.replace(/-/g, "_") + "_defaults"]
+              cfg.defined_config[module_name.replace(/-/g, "_") + "_defaults"],
+              getConfigSchema(module_name)
             );
           }
           else {
@@ -1603,7 +1630,8 @@ module.exports = NodeHelper.create({
     //console.log("data new to old diff ="+JSON.stringify(x,' ',2)+ "\n\n old to new ="+JSON.stringify(x1,' ',2)+ "\n\n delta to original ="+JSON.stringify(x2,' ',2))
     // convert the data object toa string, so we can edit it
     // make it look more like what is normally present
-    let xx = JSON.stringify(r, self.tohandler, 2)
+    const protectedJson = protectJsonFields(r.config.modules, getConfigSchema);
+    let xx = JSON.stringify({ ...r, config: { ...r.config, modules: protectedJson.modules } }, self.tohandler, 2)
       // make a couple special strings harder to find
       // first two are ipWhitelist
       .replace(/::/g, "=:=")
@@ -1775,6 +1803,7 @@ module.exports = NodeHelper.create({
         }
       })
     }
+    xx = protectedJson.restore(xx);
     //
     // lets construct the config.html to include extension files from module authors
     //

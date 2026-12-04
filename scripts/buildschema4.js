@@ -1,8 +1,9 @@
 const path = require("path");
+const { mapJsonFields } = require("../json-fields.js");
 const defines = require(process.argv[2]);
 // change to debugging if using vscode debugger
 const debugging = false;
-const merge = require("lodash").merge;
+const { merge, mergeWith } = require("lodash");
 
 const interfaces = require("os").networkInterfaces();
 let save_jsonform_info = false;
@@ -38,6 +39,7 @@ const base_converter = require(__dirname+'/../schemas/base_converter.js')
 let multi_modules = [];
 let module_scripts = {};
 let schema_present = {};
+const standardConfigSchemas = new Map();
 let moduleIndex = {};
 const networkInterfaces = [];
 const languages = [];
@@ -366,6 +368,174 @@ var object_template = {
   items: [{ type: "fieldset", items: [] }]
 }; /**/
 
+function createModuleSchema(moduleName, configProperties = {}, extraProperties = {}) {
+  return {
+    type: "object",
+    title: "properties for " + moduleName,
+    properties: {
+      module: { type: "string", title: "module", default: moduleName, readonly: true },
+      disabled: { type: "boolean", title: "disabled", default: false },
+      position: { type: "string", title: "module position", readonly: "true" },
+      classes: { type: "string", title: "classes", default: "" },
+      header: { type: "string", title: "header", default: "" },
+      hiddenOnStartup: { type: "boolean", title: "hiddenOnStartup", default: false },
+      configDeepMerge: { type: "boolean", title: "configDeepMerge", default: false },
+      order: { type: "string", title: "order", default: "*" },
+      inconfig: { type: "string", title: "inconfig", default: "0" },
+      index: { type: "integer" },
+      ...extraProperties,
+      config: { type: "object", title: "config", properties: configProperties }
+    }
+  };
+}
+
+function createModuleFormFields(moduleName, legacy = false) {
+  return [{
+    key: moduleName + ".disabled",
+    htmlClass: "disabled_checkbox",
+    description: "when checked the module will not be used by MagicMirror" +
+      (legacy ? "<br> but will remain in config.js if already present" : "")
+  }, {
+    key: moduleName + ".position",
+    description: "use Module Positions section below to set or change"
+  }, {
+    key: moduleName + ".header",
+    description: "header to use for this module"
+  }, {
+    key: moduleName + ".hiddenOnStartup",
+    description: "Set module as being hidden on startup" + (legacy ? ". This field is optional." : "")
+  }, {
+    key: moduleName + ".configDeepMerge",
+    description: legacy ? "Allow to merge with internal configuration in deep" : "Allow deep merging of the module configuration"
+  }, {
+    key: moduleName + ".classes",
+    description: "css classes to use for this module" + (legacy ? ", beyond what MM provides" : "")
+  }, {
+    key: moduleName + ".order",
+    type: "hidden"
+  }, {
+    key: moduleName + ".inconfig",
+    type: "hidden"
+  }];
+}
+
+function convertConfigSchema(moduleName, jsonSchema, moduleDefaults) {
+  const jsonEditorKeywords = new Set([
+    "allOf", "anyOf", "contains", "dependencies", "dependentRequired", "dependentSchemas",
+    "if", "not", "oneOf", "patternProperties", "prefixItems", "unevaluatedItems", "unevaluatedProperties", "$dynamicRef", "$id"
+  ]);
+  const fieldTypes = new Set(["array", "boolean", "integer", "number", "object", "string"]);
+  const annotations = ["title", "description", "default"];
+  const constraints = ["format", "maxItems", "maxLength", "maximum", "minItems", "minLength", "minimum", "pattern"];
+
+  function resolvePointer(reference) {
+    if (typeof reference !== "string" || !reference.startsWith("#/")) return undefined;
+    let pointer;
+    try { pointer = decodeURIComponent(reference.slice(2)); }
+    catch { return undefined; }
+    return pointer.split("/").reduce((target, token) => {
+      const property = token.replace(/~1/g, "/").replace(/~0/g, "~");
+      return target && Object.hasOwn(target, property) ? target[property] : undefined;
+    }, jsonSchema);
+  }
+
+  function convertNode(source, key, title, required, references = []) {
+    const schema = {};
+    for (const keyword of annotations) {
+      if (source?.[keyword] !== undefined) schema[keyword] = clone(source[keyword]);
+    }
+    if (required) schema.required = true;
+    const label = { title: schema.title || title, description: schema.description };
+    const jsonField = () => ({
+      schema: { ...schema, type: "string", jsonValue: true, default: JSON.stringify(schema.default) },
+      form: { ...label, key, type: "textarea", allowEmpty: true }
+    });
+    if (!source || typeof source !== "object" || Array.isArray(source)) return jsonField();
+    if (Object.hasOwn(source, "$ref")) {
+      const target = resolvePointer(source.$ref);
+      if (references.includes(target) || !target || typeof target !== "object" ||
+        Object.keys(source).some(keyword => keyword !== "$ref" && !annotations.includes(keyword))) return jsonField();
+      return convertNode({ ...target, ...Object.fromEntries(annotations.filter(keyword => Object.hasOwn(source, keyword)).map(keyword => [keyword, source[keyword]])) }, key, title, required, [...references, target]);
+    }
+    if (Object.keys(source).some(keyword => jsonEditorKeywords.has(keyword))) return jsonField();
+
+    const options = Object.hasOwn(source, "const") ? [source.const] : source.enum;
+    const optionType = options?.every(option => typeof option === typeof options[0]) && typeof options[0];
+    const inferredType = source.properties ? "object" : Object.hasOwn(source, "items") ? "array" : optionType;
+    const type = Array.isArray(source.type) && source.type.length === 1 ? source.type[0] : source.type ?? inferredType;
+    if (!fieldTypes.has(type)) return jsonField();
+    if (options && (!options.length || !["string", "number"].includes(optionType))) return jsonField();
+    schema.type = type;
+    if (options) schema.enum = [...options];
+    for (const keyword of constraints) {
+      if (source[keyword] !== undefined) schema[keyword] = source[keyword];
+    }
+
+    if (type === "object") {
+      if (!Object.keys(source.properties || {}).length ||
+        (source.additionalProperties !== undefined && source.additionalProperties !== false) ||
+        Object.keys(source.properties).some(name => /[.[\]]/.test(name))) return jsonField();
+      const children = convertProperties(source, key, references);
+      schema.properties = children.properties;
+      return { schema, form: { ...label, type: "fieldset", items: children.form } };
+    }
+    if (type === "array") {
+      const item = convertNode(source.items, key + "[]", label.title, false, references);
+      schema.items = item.schema;
+      if (item.schema.type === "object") {
+        Object.assign(item.form, { legend: "{{value}}", expandable: true });
+      }
+      return { schema, form: { ...label, type: "array", deleteCurrent: false, items: [item.form] } };
+    }
+    return { schema, form: { ...label, key } };
+  }
+
+  function convertProperties(source, prefix, references) {
+    const fields = Object.entries(source.properties).map(([name, property]) => [
+      name, convertNode(property, prefix + "." + name, name, Array.isArray(source.required) && source.required.includes(name), references)
+    ]);
+    return {
+      properties: Object.fromEntries(fields.map(([name, field]) => [name, field.schema])),
+      form: fields.map(([, field]) => field.form)
+    };
+  }
+
+  const configProperties = { ...jsonSchema.properties };
+  const knownConfigs = [moduleDefaults, ...defines.config.modules.filter(entry => entry.module === moduleName).map(entry => entry.config)];
+  for (const [pattern, property] of Object.entries(jsonSchema.patternProperties || {})) {
+    const matcher = new RegExp(pattern);
+    for (const config of knownConfigs) {
+      for (const name of Object.keys(config || {})) {
+        if (matcher.test(name) && !Object.hasOwn(configProperties, name)) configProperties[name] = property;
+      }
+    }
+  }
+  const converted = convertProperties({ ...jsonSchema, properties: configProperties }, moduleName + ".config", []);
+  const schema = createModuleSchema(moduleName, converted.properties);
+  schema.standardConfigSchema = true;
+
+  const form = createModuleFormFields(moduleName);
+  form.push({
+    type: "fieldset",
+    title: "config",
+    htmlClass: "moduleConfig",
+    items: converted.form
+  });
+
+  return {
+    schema: { [moduleName]: schema },
+    form,
+    value: {
+      disabled: false,
+      module: moduleName,
+      position: "none",
+      order: "*",
+      inconfig: "0",
+      config: mapJsonFields(schema.properties.config, moduleDefaults, value => JSON.stringify(value, null, 2))
+    }
+  };
+}
+
 var array_item_template = {
   description: "Name",
   key: "field"
@@ -463,15 +633,28 @@ Object.keys(defines.defined_config).forEach((module_definition) => {
   // if it exists
   let fn = check_for_module_file(module_name, 'schema');
   if (debug) console.log("looking for module's schema file=" + fn);
-  //if we found a module schema file
-  if (true && fn !== null && (save_module_form !=module_name)) {
+  let jsonform_info = null;
+  if (fn !== null && save_module_form != module_name) {
+    try {
+      const candidate = require(fn);
+      if (candidate?.schema && candidate?.form)
+        jsonform_info = candidate;
+      else if ((!candidate?.type || candidate.type === "object") && candidate?.properties) {
+        jsonform_info = convertConfigSchema(module_name, candidate, defines.defined_config[module_definition]);
+        standardConfigSchemas.set(module_name, jsonform_info.schema[module_name].properties.config);
+      }
+    }
+    catch (error) {
+      if (debug) console.log("unable to load module schema=" + error);
+    }
+  }
+  //if we found a valid JSON-Form module schema file
+  if (jsonform_info !== null) {
     // set flag we found something
     moduleIndex[module_name] = 0;
 
     if (debug) console.log("processing using the schema file =" + fn);
 
-    // lets use it
-    let jsonform_info = require(fn);  // is a json file, so importable
     if(debug)
       console.log("loaded schema ="+JSON.stringify(jsonform_info,tohandler))
 
@@ -765,7 +948,14 @@ for (let m of defines.config.modules) {
           JSON.stringify(x, tohandler, 2)
       );
     // merge the values from defaults and actual
-    let tt = merge(clone(temp_value[m.module]), x);
+    const configSchema = standardConfigSchemas.get(m.module);
+    const activeModule = configSchema && x.config ? {
+      ...x,
+      config: mapJsonFields(configSchema, x.config, value => JSON.stringify(value, null, 2))
+    } : x;
+    let tt = configSchema
+      ? mergeWith(clone(temp_value[m.module]), activeModule, (previous, value) => Array.isArray(value) ? value : undefined)
+      : merge(clone(temp_value[m.module]), activeModule);
     // if there is a converter script for this module
     if(module_scripts[m.module] !== undefined ){
       if(debug)
@@ -1413,7 +1603,8 @@ function check_for_module_file(module_name,type) {
         console.log("looking for "+our_name+ "/schemas schema file="+fn)
       // check to see if we have one
       if (!fs.existsSync(fn)) {
-        fn = null;
+        const configSchema = path.join(schemapath, "config.schema.json");
+        fn = fs.existsSync(configSchema) ? configSchema : null;
       }
     }
   } else if(type=='converter'){
@@ -1447,16 +1638,19 @@ function check_for_module_file(module_name,type) {
 // empty objects (we don't know what is in here) converted to arrays for web handling
 //
 function checkObjects(module_name, schema, define) {
-  function findVar(name, schema) {
-    if (schema[name]) {
-      return schema[name].type;
+  function findVar(name, currentSchema) {
+    if (currentSchema?.[name]) {
+      return currentSchema[name].type;
     }
   }
 
-  if(module_scripts[module_name] == undefined){
-    Object.keys(define).forEach((property_name) => {
+  if (!schema || !define || module_scripts[module_name] != undefined) return;
+  const properties = schema.properties || {};
+  if(Object.keys(properties).length === 0) return;
+
+  Object.keys(define).forEach((property_name) => {
       let dtype = getType(define[property_name], property_name, false);
-      let stype = findVar(property_name, schema.properties);
+      let stype = findVar(property_name, properties);
 
     //if(stype !==dtype){
     if (!module_name.includes(".config")) module_name = module_name + ".config";
@@ -1482,17 +1676,17 @@ function checkObjects(module_name, schema, define) {
                 empty_objects.push(module_name + "." + property_name);
               break;
             case "object":
-              checkObjects(
-                module_name + ".config." + property_name,
-                schema.properties[property_name],
-                define[property_name]
-              );
+              if (properties[property_name]?.properties)
+                checkObjects(
+                  module_name + ".config." + property_name,
+                  properties[property_name],
+                  define[property_name]
+                );
           }
           break;
       }
       // }
     });
-  }
 }
 
 //
@@ -2086,83 +2280,28 @@ function processModule(schema, form, value, module_defines, module_name) {
 
   // setup the form data (schema/layout)
 
-  let prefix = {
-    type: "object",
-    title: "properties for " + module_name,
-    properties: {
-      module: {
-        type: "string",
-        title: "module",
-        default: module_name,
-        readonly: true
-      },
-      disabled: { type: "boolean", title: "disabled", default: false },
-      position: { type: "string", title: "module position", readonly: "true" },
-      classes: { type: "string", title: "classes", default: "" },
-      header: { type: "string", title: "header", default: "" },
-      hiddenOnStartup: { type: "boolean", title: "hiddenOnStartup", default: false },
-      configDeepMerge: { type: "boolean", title: "configDeepMerge", default: false },
-      order: { type: "string", title: "order", default: "*" },
-      inconfig: { type: "string", title: "inconfig", default: "0" },
-      index: { type: "integer" },
-      animateIn: { type:"string", enum:"{{values.animationNames.animateIn}}"},     //"{[animationNames.AnimateCSSIn]}"},
-      animateOut: { type:"string", enum:"{{values.animationNames.animateOut}}"},   //"{[animationNames.AnimateCSSOut]}"},
-      config: { type: "object", title: "config", properties: {} }
-    }
-  };
-  if(animations_present==true){
-      prefix.properties.animateIn = { type:"string", enum:animationNames.AnimateCSSIn}
-      prefix.properties.animateOut = { type:"string", enum:animationNames.AnimateCSSOut}
-  }
+  let prefix = createModuleSchema(module_name, {}, {
+    animateIn: { type: "string", enum: animations_present ? animationNames.AnimateCSSIn : "{{values.animationNames.animateIn}}" },
+    animateOut: { type: "string", enum: animations_present ? animationNames.AnimateCSSOut : "{{values.animationNames.animateOut}}" }
+  });
 
   //
   // create the module FORM entries (that allow access to the data)
   //
 
-  let module_form_items = [];
+  let module_form_items = createModuleFormFields(module_name, true);
   let parents_parent = "";
   if (checkMulti(module_name))
     parents_parent = "parent=parent.parent().closest('fieldset')";
 
-  module_form_items.push({
-    key: module_name + "." + "disabled",
-    onChange:
+  module_form_items[0].onChange =
       "(evt,node)=>{function setc(p,s){p.find('legend').first().css('color',s?'" +
       module_disabled_color +
       "':'" +
       module_enabled_color +
       "')};var selection=$(evt.target).prop('checked');var parent =$(evt.target).closest('fieldset');setc(parent,selection);" +
       parents_parent +
-      ";var allchecked=parent.find(\"input[name$='disabled']:checked\").length;var count=parent.find(\"input[name$='disabled']\").length;if(selection===true && allchecked!==count){selection=false};setc(parent,selection);}",
-    htmlClass: "disabled_checkbox",
-    description:
-      "when checked the module will not be used by MagicMirror<br> but will remain in config.js if already present"
-  });
-  module_form_items.push({
-    key: module_name + "." + "position",
-    description: "use Module Positions section below to set or change"
-  });
-  module_form_items.push({
-    key: module_name + "." + "header",
-    description: "header to use for this module"
-  });
-  module_form_items.push({
-    key: module_name + "." + "hiddenOnStartup",
-    description: "Set module as being hidden on startup. This field is optional."
-  });
-  module_form_items.push({
-    key: module_name + "." + "configDeepMerge",
-    description: "Allow to merge with internal configuration in deep"
-  });
-  module_form_items.push({
-    key: module_name + "." + "classes",
-    description: "css classes to use for this module, beyond what MM provides"
-  });
-  module_form_items.push({ key: module_name + "." + "order", type: "hidden" });
-  module_form_items.push({
-    key: module_name + "." + "inconfig",
-    type: "hidden"
-  });
+      ";var allchecked=parent.find(\"input[name$='disabled']:checked\").length;var count=parent.find(\"input[name$='disabled']\").length;if(selection===true && allchecked!==count){selection=false};setc(parent,selection);}";
 
   if(animations_present){
     module_form_items.push({
