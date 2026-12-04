@@ -257,7 +257,7 @@ if (fs.existsSync(path.join(__dirname, "editorinfo.json"))) {
   });
 }
 //
-//	get the network interfaces for the address box dropdown
+//  get the network interfaces for the address box dropdown
 //
 for (let interface of Object.keys(interfaces)) {
   for (let info in interfaces[interface]) {
@@ -348,7 +348,7 @@ let module_enabled_color = getColor(cssfile, "module_enabled");
 let module_disabled_color = getColor(cssfile, "module_disabled");
 
 //
-//	form templates
+//  form templates
 //
 const module_form_template = {
   type: "fieldset",
@@ -372,7 +372,7 @@ var array_item_template = {
 };
 
 //
-//	end of form templates
+//  end of form templates
 //
 
 // variables used to store content
@@ -398,7 +398,7 @@ let results = [];
 // and a prototype data item in the value section that looks like the define
 
 //
-//	copy the info from config.js before the modules list
+//  copy the info from config.js before the modules list
 //
 copyConfig(defines, schema, form);
 
@@ -407,7 +407,7 @@ if(debug){
 }
 
 //
-//	loop thru the modules in the defaults collection list
+//  loop thru the modules in the defaults collection list
 //  and process as 'modules', build what they might 'look like'
 //  what they ARE in config.js added later
 //
@@ -463,7 +463,7 @@ Object.keys(defines.defined_config).forEach((module_definition) => {
   // if it exists
   let fn = check_for_module_file(module_name, 'schema');
   if (debug) console.log("looking for module's schema file=" + fn);
-  //if we found a module schema file
+  // if we found a module schema file
   if (true && fn !== null && (save_module_form !=module_name)) {
     // set flag we found something
     moduleIndex[module_name] = 0;
@@ -1696,7 +1696,7 @@ function find_empty_arrays(obj, stack, hash) {
         }
 
       }
-      //	}
+      //  }
     } else {
       if (obj) {
         if (debug)
@@ -2036,8 +2036,8 @@ function getType(value, property, wasObject) {
           type = "string";
         } else if (Array.isArray(value)) {
           type = "array";
-          //	} else if("{}" === JSON.stringify(value)){
-          //		type ='pair'
+          //  } else if("{}" === JSON.stringify(value)){
+          //    type ='pair'
         }
         break;
 
@@ -2052,7 +2052,7 @@ function getType(value, property, wasObject) {
 }
 
 //
-//	process a module
+//  process a module
 //
 function processModule(schema, form, value, module_defines, module_name) {
   let stack = [];
@@ -2228,7 +2228,7 @@ function processModule(schema, form, value, module_defines, module_name) {
     console.log("ptr="+ptr)
 
   //
-  //	loop thru each property from the defaults
+  //  loop thru each property from the defaults
   //
   Object.keys(module_defines).forEach((propertyName) => {
     if (debug) console.log("processing for each property " + propertyName);
@@ -2273,7 +2273,7 @@ function processModule(schema, form, value, module_defines, module_name) {
       stack.push(schema_value);
     else stack.push('"' + propertyName + '":{' + schema_value + "}");
     //
-    //	if a form element was returned
+    //  if a form element was returned
     //
     if (r.mform) {
       if (debug)
@@ -2369,17 +2369,17 @@ function process_config_values(moduleValues){
   const module_values = clone(moduleValues)
 
   Object.keys(module_values.config).forEach(p => {
-	if(typeof  module_values.config[p] === "string"){
-	    if(debug)
-	      console.log("processing for config parm "+p+ " of module "+module_values.module);
-	    if(module_values.config[p].startsWith("---!config.")){
-	      if(debug)
-	        console.log("we found a config parameter copy module for module="+module_values.module+" parameter "+p)
-	      let item=module_values.config[p].split('.')[1]
-	      if(debug)
-	         console.log("using current config value  for parm="+item+" value="+defines.config[item]);
-	      module_values.config[p]=defines.config[item]
-	    }
+    if(typeof  module_values.config[p] === "string"){
+      if(debug)
+        console.log("processing for config parm "+p+ " of module "+module_values.module);
+      if(module_values.config[p].startsWith("---!config.")){
+        if(debug)
+          console.log("we found a config parameter copy module for module="+module_values.module+" parameter "+p)
+        let item=module_values.config[p].split('.')[1]
+        if(debug)
+          console.log("using current config value  for parm="+item+" value="+defines.config[item]);
+        module_values.config[p]=defines.config[item]
+      }
     }
   })
   if(debug)
@@ -2652,7 +2652,7 @@ function processObject(m, p, v, mform, checkPair, recursive, wasObject) {
 }
 
 //
-//	process array object []
+//  process array object []
 //  contains a list of some type properties, string, int, Object!
 //
 function processArray(m, p, v, mform, checkPair, recursive, wasObject) {
@@ -2713,7 +2713,7 @@ function processArray(m, p, v, mform, checkPair, recursive, wasObject) {
     };
   } else {
     if(debug)
-    	console.log("array, pair is false")
+      console.log("array, pair is false")
     let mparts=m.split('.')
     usage_defined=module_variable_usage[mparts[0]]
     if(usage_defined && usage_defined[p]){
@@ -2749,8 +2749,8 @@ function processArray(m, p, v, mform, checkPair, recursive, wasObject) {
               mform: vform,
               results:
                 /*'"' + trimit(p) + '":"'+*/JSON.stringify(v).slice(1,-1)
-  	    };
-	}
+            };
+        }
       }
     }
   }
