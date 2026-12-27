@@ -45,11 +45,7 @@ which('node', function(err, result) {
 });
 
 // check to see if we are running in docker container
-try {
-  if(fs.statSync('/.dockerenv'))
-    in_docker_container = true
-}
-catch(error){}
+in_docker_container = fs.existsSync('/.dockerenv');
 
 if(local_debug)
   console.log("running in docker container="+in_docker_container)
@@ -124,7 +120,7 @@ async function setupServer(expressApp, sortOrder){
   // changed to only one time per day
   if(now.hour()<(refresh_time_hour)){                   //    16>4
     then= then.startOf('day').add(refresh_time_hour,'h');
-  } 
+  }
   //else if(now.hour()<(refresh_time_hour+12)){          //    16<16
   //  then= then.startOf('day').add(refresh_time_hour+12,'h'); //16:00
   //}
@@ -146,7 +142,7 @@ async function setupServer(expressApp, sortOrder){
         next_update_delay // 24 hours in ms
       )
       buildFormData(sortOrder);  // fetch the data again now (to get syncronized)
-    }, 
+    },
     then.diff(now)
   )
 }
@@ -214,7 +210,7 @@ function handleConnection(socket, type) {
     // if we haven't loaded the 3rd party modules form for installer
     if(!formdata){
       // if the file exists
-       if(fs.statSync(module_selector_form))
+       if(fs.existsSync(module_selector_form))
          // load it as text
 	       formdata=fs.readFileSync(module_selector_form, "utf8");
        else
@@ -349,7 +345,7 @@ async function launchServer(worklist, socket){
 
     try {
       // if the output file exists
-      if(fs.statSync(fp)){
+      if(fs.existsSync(fp)){
         // erase it
         // makes it easier later to check for it
         if(local_debug)
@@ -361,7 +357,7 @@ async function launchServer(worklist, socket){
     catch(error) {
 
     }
- 
+
     // starting config server (MM with MMM-Config installed, added on the fly if not present in prior config)
     // module was installed in the script it not already present
     // on a specific port
@@ -372,7 +368,7 @@ async function launchServer(worklist, socket){
           detached: true, // Make the child process independent from the parent
           stdio: 'inherit', // was 'ignore' // Prevent child process from inheriting parent's stdio
           cwd: __dirname.split('/').slice(0,-3).join('/'),
-          env: env,          
+          env: env,
           maxBuffer: 1024 * 1024 * 5 ,
         },
        (error, stdout, stderr)=>{
@@ -392,8 +388,8 @@ async function launchServer(worklist, socket){
       if(!in_docker_container){
         if(os.type() !== "Windows_NT")  // linux and macos
           console.log(JSON.stringify(execSync("ps -ef | grep servero | grep -v grep").toString().trim().split(/\n/),null,2));
-		else   
-		  console.log(JSON.stringify(execSync(`wmic process get Caption,ParentProcessId,ProcessId | findstr ${cpid} | findstr node.exe`).toString().trim().split(/\n/),null,2))	
+		else
+		  console.log(JSON.stringify(execSync(`wmic process get Caption,ParentProcessId,ProcessId | findstr ${cpid} | findstr node.exe`).toString().trim().split(/\n/),null,2))
       }
     }
     processList = getWorkConfigServerProcessList(cpid)
@@ -413,7 +409,7 @@ async function launchServer(worklist, socket){
         // see if it exists now
         if(local_debug)
           console.log("checking for schema form file existing ="+fp)
-        if(fs.statSync(fp)){
+        if(fs.existsSync(fp)){
           if(count++==0){
             // hurray, we can stop checking
             if(local_debug)
@@ -435,7 +431,7 @@ async function launchServer(worklist, socket){
         // check to see if the page was closed without submitting
         handle2=setInterval(()=>{
         try {
-          if(fs.statSync(canceledfp)){
+          if(fs.existsSync(canceledfp)){
               if(countc++ === 0){
                 clearInterval(handle2)
                 killWorkConfigServer(processList)
@@ -509,7 +505,7 @@ function MagicMirrorWorkServerReady(socket, pid, port){
         }
       })
       if (local_debug) {
-        console.log("done watching for config change");  
+        console.log("done watching for config change");
       }
 
 }
@@ -543,7 +539,7 @@ function getWorkConfigServerProcessList(pid){
             });
           }
         } else {
-			const psRes = execSync(`wmic process get Caption,ParentProcessId,ProcessId | findstr ${pid} | findstr node.exe`).toString().trim().match(/\b\w+\b/g);	
+			const psRes = execSync(`wmic process get Caption,ParentProcessId,ProcessId | findstr ${pid} | findstr node.exe`).toString().trim().match(/\b\w+\b/g);
 			console.log("psRes=",psRes)
 			pid = psRes[3]
         }
