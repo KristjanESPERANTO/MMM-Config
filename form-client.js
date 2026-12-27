@@ -275,13 +275,21 @@ $(function () {
     let mangled_names = data.mangled_names;
     let convertedObjects = data.convertedObjects;
     let scriptConverted = data.scriptConvertedObjects
+    const fieldSchemas = data.schema;
     let substituted_variables=null
     if(data.substituted_variables)
       substituted_variables = data.substituted_variables
 
     $("#outmessage").text("");
     try {
-      data.onSubmitValid = function (values) {
+      data.onSubmitValid = async function (values) {
+        try {
+          await import("./json-fields.js");
+          values = window.decodeJsonFields(fieldSchemas, values);
+        } catch (error) {
+          $("#outmessage").text(error.message);
+          return;
+        }
         // restore the fixup data from the incoming
         values["pairs"] = pairs;
         values["arrays"] = arrays;
