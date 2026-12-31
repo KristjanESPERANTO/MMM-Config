@@ -4,6 +4,7 @@ const { spawn, exec } = require("child_process");
 const path = require("path");
 const os = require("os");
 const _ = require("lodash");
+const dateUtils = require("./scripts/date_utils.js");
 const serveIndex = require('serve-index');
 const DynamicMiddleware = require('dynamic-middleware');
 let dynamicServeIndex = {};
@@ -865,6 +866,9 @@ module.exports = NodeHelper.create({
     }
   },
   tohandler: function (key, value) {
+    if (key && this[key] instanceof Date) {
+      return `---!date:${this[key].toISOString()}`;
+    }
     if (typeof value === "function") {
       return value + ""; // implicitly `toString` it
     }
@@ -1297,6 +1301,8 @@ module.exports = NodeHelper.create({
     // loop thru the form data (has all modules)
     // copy the modules into their position sections
     let mm_index = {};
+    const dateObjects = data.dateObjects || [];
+    delete data.dateObjects;
 
     for (let module_name of Object.keys(data)) {
       if(static_debug)
@@ -1342,6 +1348,10 @@ module.exports = NodeHelper.create({
             module_form_data.config=this.module_scripts[module_name].converter(module_form_data.config,'toConfig')
           }
         }
+        const datePaths = dateObjects
+          .filter((datePath) => datePath.startsWith(`${module_name}.`))
+          .map((datePath) => datePath.slice(module_name.length + 1));
+        dateUtils.transformDateValues(module_form_data, datePaths, dateUtils.toDate);
         // default is what the form has
         merged_module = module_form_data;
         if (static_debug){
@@ -1657,6 +1667,10 @@ module.exports = NodeHelper.create({
       .replace(/~~/g, "f:")
       .replace(/\^::\^/g, ': ":"')
       .replace(/\\"/g, '"');  // put back unescaped quote
+    xx = xx.replace(
+      /"---!date:(\d{4}-\d{2}-\d{2}T[^"]+Z)"/g,
+      'new Date("$1")'
+    );
     // find any function invocations (parms)=> ...
     // loop thru them to take out embedded text return/nl, and escaped quotes
     // old (: "\(|: "function\().*$

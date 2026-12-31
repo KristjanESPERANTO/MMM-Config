@@ -1,4 +1,5 @@
 const path = require("path");
+const dateUtils = require("./date_utils.js");
 const defines = require(process.argv[2]);
 // change to debugging if using vscode debugger
 const debugging = false;
@@ -122,6 +123,7 @@ var form = [
 const processTable = {
   object: processObject,
   array: processArray,
+  date: processDate,
   number: processNumber,
   boolean: processBoolean,
   string: processString,
@@ -394,6 +396,7 @@ let empty_arrays = [];
 let forced_not_arrays= [];
 let mangled_names = {};
 let form_object_correction = [];
+const dateObjects = new Set();
 const module_variable_usage = {};
 
 let results = [];
@@ -426,6 +429,12 @@ Object.keys(defines.defined_config).forEach((module_definition) => {
     .slice(0, module_definition.lastIndexOf("_"))
     .replace(/_/g, "-")
     .replace(new RegExp("\\" + module_define_name_special_char, "g"), "_");
+
+  dateUtils.collectDatePaths(
+    defines.defined_config[module_definition],
+    `${module_name}.config`,
+    dateObjects
+  );
 
   if (debug)
     console.log(
@@ -1358,9 +1367,12 @@ let combined = {
   mangled_names: mangled_names,
   convertedObjects: convertedObjects,
   scriptConvertedObjects: scriptConvertedObjects,
+  dateObjects: [...dateObjects],
   //tpldata: { animationNames:{animateIn:animationNames.AnimateCSSIn,animateOut:animationNames.AnimateCSSOut}}
 
 };
+
+dateUtils.transformDateValues(value, dateObjects, dateUtils.toDateTimeLocal);
 
 if(substituted_variables)
   combined.substituted_variables = substituted_variables
@@ -2039,6 +2051,8 @@ function getType(value, property, wasObject) {
       case "object":
         if (value === null) {
           type = "string";
+        } else if (value instanceof Date) {
+          type = "date";
         } else if (Array.isArray(value)) {
           type = "array";
           //	} else if("{}" === JSON.stringify(value)){
@@ -2898,6 +2912,14 @@ function processString(m, p, v, mform, checkPair, recursive, wasObject) {
   }
   catch{}
   return { mform: mform, results: x };
+}
+function processDate(m, p, v, mform, checkPair, recursive, wasObject) {
+  dateObjects.add(`${m}.${p}`);
+  mform.push({ title: p, key: m + "." + trimit(p), type: "datetime-local" });
+  return {
+    mform: mform,
+    results: '"type": "string","format": "date-time","step": "any"'
+  };
 }
 function processTextarea(m, p, v, mform, checkPair, recursive, wasObject) {
   if (debug) console.log("processing string " + p + " for module " + m);

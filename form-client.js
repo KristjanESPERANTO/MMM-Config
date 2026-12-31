@@ -275,6 +275,7 @@ $(function () {
     let mangled_names = data.mangled_names;
     let convertedObjects = data.convertedObjects;
     let scriptConverted = data.scriptConvertedObjects
+    let dateObjects = data.dateObjects
     let substituted_variables=null
     if(data.substituted_variables)
       substituted_variables = data.substituted_variables
@@ -289,6 +290,7 @@ $(function () {
         values["mangled_names"] = mangled_names;
         values["convertedObjects"] = convertedObjects;
         values["scriptConvertedObjects"]=scriptConverted
+        values["dateObjects"] = dateObjects
         if(substituted_variables)
           values["substituted_variables"] = substituted_variables
 
