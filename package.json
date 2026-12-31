@@ -27,7 +27,6 @@
     "dynamic-middleware": "^4.0.4",
     "electron-reload": "^1.5.0",
     "jsonform": "github:sdetweil/jsonform#w_add_delete_and_template",
-    "lodash": "^4.17.21",
     "os": "^0.1.1",
     "path": "^0.12.7",
     "prettier": "^2.0.5",

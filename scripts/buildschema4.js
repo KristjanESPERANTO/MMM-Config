@@ -2,7 +2,7 @@ const path = require("path");
 const defines = require(process.argv[2]);
 // change to debugging if using vscode debugger
 const debugging = false;
-const merge = require("lodash").merge;
+const { merge } = require("./object_utils");
 
 const interfaces = require("os").networkInterfaces();
 let save_jsonform_info = false;

@@ -1,6 +1,5 @@
 
 const fs=require('fs')
-//const { result } = require('lodash')
 const path = require('path')
 const outdated_category="Outdated Modules"
 //const file = process.argv[2]
@@ -207,3 +206,4 @@ module.exports= async (data,sorttype, debug)=>{
 	console.log()
 	return({categories:outlist,hash:hash })
 }
+

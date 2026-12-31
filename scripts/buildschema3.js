@@ -1,6 +1,6 @@
 const path = require("path");
 const defines = require(process.argv[2]);
-const merge = require("lodash").merge;
+const { merge } = require("./object_utils");
 const interfaces = require("os").networkInterfaces();
 
 const fs = require("fs");

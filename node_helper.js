@@ -1,9 +1,9 @@
 var NodeHelper = require("node_helper");
 const { spawn, exec } = require("child_process");
+const { isDeepStrictEqual } = require("util");
 
 const path = require("path");
 const os = require("os");
-const _ = require("lodash");
 const serveIndex = require('serve-index');
 const DynamicMiddleware = require('dynamic-middleware');
 let dynamicServeIndex = {};
@@ -738,11 +738,9 @@ module.exports = NodeHelper.create({
 
   merge_nested: function (output, input, changed_vars) {
     changed_vars.forEach((sub_object) => {
-      // loop thru array of objects
       if (static_debug)
         console.log("changed object=" + JSON.stringify(sub_object, null, 2));
       Object.keys(sub_object).forEach((entry) => {
-        // e = OS
         if (static_debug)
           console.log(
             "changed object name=" +
@@ -751,27 +749,25 @@ module.exports = NodeHelper.create({
               Array.isArray(sub_object[entry])
           );
         if (output[entry] === undefined) output[entry] = {};
-        _.assign(output[entry], _.pick(input[entry], sub_object[entry]));
-        if (static_debug) console.log(" merged =" + JSON.stringify(output, null, 2));
-        let r = sub_object[entry].filter((x) => {
-          if (static_debug) console.log("testing item in array=" + typeof x + " " + x);
-          if (typeof x === "object") return true;
+        const flat = sub_object[entry].filter((key) => typeof key !== "object");
+        flat.forEach((key) => {
+          output[entry][key] = input[entry][key];
         });
-        if (r.length) {
+        if (static_debug) console.log(" merged =" + JSON.stringify(output, null, 2));
+
+        const nested = sub_object[entry].filter((key) => typeof key === "object");
+        if (nested.length) {
           if (static_debug) console.log("have more to merge for sub_object");
-          this.merge_nested(output[entry], input[entry], r);
+          this.merge_nested(output[entry], input[entry], nested);
         }
       });
     });
   },
 
-  // we need to figure out what changed in the data
-  // analogSize in config,  but no config object in config.js
-  // so picking the keys for the config doesn't help, not present
-  // and then merge those in.. ( clock, defaults, )
+  // Merge module fields directly, then copy only changed config values.
   mergeModule: function (module_entry, data, defaults) {
     if (static_debug) console.log("merge data=" + JSON.stringify(data, this.tohandler, 2));
-    let keys = _.keys(module_entry);
+    let keys = Object.keys(module_entry);
     if (!keys.includes("disabled")) keys.push("disabled");
     if (!keys.includes("label")) keys.push("label");
     if (!keys.includes("classes")) keys.push("classes");
@@ -779,14 +775,18 @@ module.exports = NodeHelper.create({
     if (!keys.includes("configDeepMerge")) keys.push("configDeepMerge");
     if (!keys.includes("animateIn")) keys.push("animateIn");
     if (!keys.includes("animateOut")) keys.push("animateOut");
-    keys = _.without(keys, "config");
+    keys = keys.filter((key) => key !== "config");
     if(static_debug){
       console.log("merge keys for fields="+JSON.stringify(keys))
     }
-    _.assign(module_entry, _.pick(data, keys));
+    keys.forEach((key) => {
+      if (data != null && Object.prototype.hasOwnProperty.call(data, key)) {
+        module_entry[key] = data[key];
+      }
+    });
     if (static_debug)
       console.log(
-        "config after assign=" +
+        "config after field copy=" +
           JSON.stringify(module_entry, null, 2) +
           " keys=" +
           JSON.stringify(keys, null, 2)
@@ -828,23 +828,19 @@ module.exports = NodeHelper.create({
       })
     }
     if (static_debug)
-      console.log("keydiff after assign=" + JSON.stringify(keydiff, null, 2));
+      console.log("keydiff after field merge=" + JSON.stringify(keydiff, null, 2));
     if (keydiff.length) {
       if (static_debug)
         console.log("keydiff in merge=" + JSON.stringify(keydiff, null, 2));
       if (module_entry.config === undefined) module_entry.config = {};
 
-      // assign only does flat variables, not subobjects (aka shallow assign)
-      _.assign(module_entry.config, _.pick(data.config, keydiff));
-
-      // filter out the flat variables
-      // leaving only sub objects
-      let nested = keydiff.filter((x) => {
-        if (typeof x === "object") return true;
+      const flat = keydiff.filter((key) => typeof key !== "object");
+      flat.forEach((key) => {
+        module_entry.config[key] = data.config[key];
       });
-      // of ther were any subobjects
+
+      const nested = keydiff.filter((key) => typeof key === "object");
       if (nested.length) {
-        // handle nested objects
         this.merge_nested(module_entry.config, data.config, nested);
       }
     }
@@ -1048,7 +1044,7 @@ module.exports = NodeHelper.create({
 
         let o = self.object_from_key(data, t, "object");
         if (static_debug) console.log("object=" + JSON.stringify(o, " ", 2));
-        if (o && _.isEqual(o.object[o.key], { fribble: null })) {
+        if (o && isDeepStrictEqual(o.object[o.key], { fribble: null })) {
           if (static_debug) console.log("reset missing object");
           o.object[o.key] = {};
         }
@@ -1094,7 +1090,7 @@ module.exports = NodeHelper.create({
               console.log(
                 " found converted object for key=" + key + " but not an array\n"
               );
-            if (_.isEqual(obj.object[obj.key], { fribble: null })) {
+            if (isDeepStrictEqual(obj.object[obj.key], { fribble: null })) {
               // it was the lookup inserted dummy
               if (static_debug)
                 console.log(
@@ -1134,7 +1130,7 @@ module.exports = NodeHelper.create({
         // if these was no object found (the function inserted dummy data for us to find )
         // if we find it, the array was not returned from the form handler
         // this is standard web form technology that we have to recover from
-        if (_.isEqual(o.object[o.key], ["fribble"])) {
+        if (isDeepStrictEqual(o.object[o.key], ["fribble"])) {
           if (static_debug) console.log("items equal key=" + o.key);
           // check to see if the returned key is the end of the total key
           // if not, a middle part of the key (array embedding array) was also not returned
